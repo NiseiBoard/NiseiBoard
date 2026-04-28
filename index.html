@@ -400,22 +400,33 @@
   </div>
 </div>
 
+<!-- FIREBASE SDK SCRIPT -->
 <script type="module">
-// FIREBASE IMPORTS
-import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-import { getAuth, signInWithCustomToken, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-import { getFirestore, collection, onSnapshot, doc, setDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+// KITA GUNAKAN FIREBASE SDK v10.10.0 (Lebih stabil untuk penggunaan <script> tag biasa)
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.10.0/firebase-app.js";
+import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.10.0/firebase-auth.js";
+import { getFirestore, collection, onSnapshot, doc, setDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.10.0/firebase-firestore.js";
 
-// APP CONFIG
-const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : '{}');
+// KONFIGURASI TERBARU MILIKMU
+const firebaseConfig = {
+  apiKey: "AIzaSyBYdN4km-8NW6FVOawewtObWGJgw9jPN_A",
+  authDomain: "niseiboard.firebaseapp.com",
+  databaseURL: "https://niseiboard-default-rtdb.firebaseio.com",
+  projectId: "niseiboard",
+  storageBucket: "niseiboard.firebasestorage.app",
+  messagingSenderId: "822532466483",
+  appId: "1:822532466483:web:359643c46055e5bf2f8046",
+  measurementId: "G-EVM48K8TMR"
+};
+
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
-const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
 
+const appId = 'niseiboard'; // Ini menjadi nama folder utama di Firestore
 let firebaseUser = null;
 
-// STATE APLIKASI
+// STATE APLIKASI (Daftar Akun)
 const USERS=[
   {nim:'ADMIN',nama:'ADMIN',role:'admin'},
   {nim:'225110600111002',nama:'ELIZA',role:'student'},
@@ -466,15 +477,54 @@ window.deleteCard = deleteCard;
 window.confirmDeleteCard = confirmDeleteCard;
 window.closeConfirmModal = closeConfirmModal;
 
-// INISIALISASI AUTENTIKASI FIREBASE SECARA BACKGROUND
-async function initAuth() {
-  if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-    await signInWithCustomToken(auth, __initial_auth_token);
-  } else {
+// INISIALISASI AUTENTIKASI ANONYMOUS
+async function initializeAuth() {
+  try {
     await signInAnonymously(auth);
+  } catch (error) {
+    console.error("Auth Error:", error);
+    
+    if (error.code === 'auth/configuration-not-found' || error.code === 'auth/admin-restricted-operation') {
+      const deckGrid = document.getElementById('deckGrid');
+      if (deckGrid) {
+        deckGrid.innerHTML = `
+          <div class="empty-deck" style="grid-column: 1/-1; border-color: var(--red); background: var(--red-light);">
+            <div class="big">⚠️</div>
+            <p style="color: var(--red-dark); font-weight: bold; font-size: 1.1rem;">Gagal Menyambung ke Database!</p>
+            <p style="color: var(--text-muted); font-size: 0.95rem; margin-top: 0.8rem;">
+              Fitur "Anonymous Sign-in" (Login Tanpa Nama) belum aktif di pengaturan Firebase milikmu.
+            </p>
+            <div style="text-align: left; background: var(--white); padding: 1rem; border-radius: 10px; margin-top: 1rem; font-size: 0.85rem; color: var(--text);">
+              <b>Cara mengaktifkannya:</b><br>
+              1. Buka <b>Firebase Console</b> lalu masuk ke project-mu.<br>
+              2. Di menu kiri, pilih <b>Build</b> > <b>Authentication</b>.<br>
+              3. Klik tab <b>Sign-in method</b>.<br>
+              4. Cari penyedia (Provider) bernama <b>Anonymous</b>, lalu klik Edit/Tambahkan.<br>
+              5. Geser tombol ke <b>Enable</b> (Aktif).<br>
+              6. Klik <b>Save</b>.<br>
+              7. Tunggu sekitar 1-2 menit, lalu segarkan (refresh) halaman aplikasi ini.
+            </div>
+          </div>
+        `;
+      }
+    } else {
+       const deckGrid = document.getElementById('deckGrid');
+       if(deckGrid){
+           deckGrid.innerHTML = `
+              <div class="empty-deck" style="grid-column: 1/-1; border-color: var(--red); background: var(--red-light);">
+                <div class="big">⚠️</div>
+                <p style="color: var(--red-dark); font-weight: bold; font-size: 1.1rem;">Koneksi Error!</p>
+                <p style="color: var(--text-muted); font-size: 0.95rem; margin-top: 0.8rem;">
+                  Terjadi kesalahan tidak terduga saat mencoba terhubung ke Firebase.<br><br>Pesan Error: ${error.message}
+                </p>
+              </div>
+           `;
+       }
+    }
   }
 }
-initAuth();
+
+initializeAuth();
 
 onAuthStateChanged(auth, (user) => {
   if (user) {
@@ -483,10 +533,9 @@ onAuthStateChanged(auth, (user) => {
   }
 });
 
-// LISTENER FIRESTORE UNTUK MENGAMBIL KARTU SECARA REAL-TIME
+// LISTENER FIRESTORE (Mengambil data secara Real-time)
 function setupFirestoreListener() {
   if (!firebaseUser) return;
-  // Gunakan shared public path agar admin bisa nambah dan student bisa baca
   const cardsRef = collection(db, 'artifacts', appId, 'public', 'data', 'flashcards');
   onSnapshot(cardsRef, (snapshot) => {
     cards = [];
@@ -496,6 +545,39 @@ function setupFirestoreListener() {
     renderDeck();
   }, (err) => {
     console.error("Firestore Error:", err);
+    
+    // Tangani kemungkinan error izin baca/tulis di Firestore Rules
+    if(err.code === 'permission-denied'){
+        const deckGrid = document.getElementById('deckGrid');
+        if (deckGrid) {
+            deckGrid.innerHTML = `
+              <div class="empty-deck" style="grid-column: 1/-1; border-color: var(--red); background: var(--red-light);">
+                <div class="big">🔒</div>
+                <p style="color: var(--red-dark); font-weight: bold; font-size: 1.1rem;">Akses Ditolak (Permission Denied)!</p>
+                <p style="color: var(--text-muted); font-size: 0.95rem; margin-top: 0.8rem;">
+                  Aplikasi ini belum diberi izin untuk membaca atau menulis data di database-mu.
+                </p>
+                <div style="text-align: left; background: var(--white); padding: 1rem; border-radius: 10px; margin-top: 1rem; font-size: 0.85rem; color: var(--text);">
+                  <b>Cara memperbaikinya:</b><br>
+                  1. Buka Firebase Console > <b>Firestore Database</b>.<br>
+                  2. Pilih tab <b>Rules</b> (Aturan).<br>
+                  3. Ganti aturan yang ada menjadi:<br>
+                  <code style="display:block; background:#f4f4f4; padding:5px; margin-top:5px; border-radius:5px;">
+                  rules_version = '2';<br>
+                  service cloud.firestore {<br>
+                  &nbsp;&nbsp;match /databases/{database}/documents {<br>
+                  &nbsp;&nbsp;&nbsp;&nbsp;match /{document=**} {<br>
+                  &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;allow read, write: if true;<br>
+                  &nbsp;&nbsp;&nbsp;&nbsp;}<br>
+                  &nbsp;&nbsp;}<br>
+                  }
+                  </code><br>
+                  4. Klik <b>Publish</b>, lalu muat ulang (refresh) aplikasi ini.
+                </div>
+              </div>
+            `;
+          }
+    }
   });
 }
 
@@ -644,14 +726,12 @@ async function saveCard(){
 
   try {
     if(editId){
-      // Cek apakah nomor diganti dengan yang sudah ada (selain dirinya sendiri)
       if(cards.find(c=>c.num===num && c.id!==editId)){
         errEl.textContent=`Nomor kartu #${num} sudah dipakai kartu lain!`; errEl.classList.add('show'); return;
       }
       const cardRef = doc(db, 'artifacts', appId, 'public', 'data', 'flashcards', editId);
       await setDoc(cardRef, { num, diff, q, a });
     } else {
-      // Cek apakah nomor kartu sudah ada saat bikin baru
       if(cards.find(c=>c.num===num)){
         errEl.textContent=`Nomor kartu #${num} sudah ada!`; errEl.classList.add('show'); return;
       }
@@ -660,7 +740,6 @@ async function saveCard(){
       await setDoc(cardRef, { num, diff, q, a });
     }
     closeModal();
-    // Render deck tidak perlu dipanggil manual, onSnapshot() akan trigger otomatis!
   } catch (error) {
     errEl.textContent='Gagal menyimpan data ke server.'; errEl.classList.add('show');
     console.error(error);
